@@ -3,29 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Agent Capsule Jail v2.6.0 — bubblewrap sandbox for AI agent commands</title>
+  <title>Agent Capsule Jail v2.7.0 — bubblewrap sandbox for AI agent commands</title>
   <meta name="description" content="Run AI agent shell commands and Python scripts inside a Linux bubblewrap namespace jail: read-only root, private tmpfs home, no network, resource limits, secret env stripping, filesystem diff and SHA-256 receipts.">
   <meta name="author" content="Neal Frazier Tech (@1nc0gn30)">
   <meta name="color-scheme" content="dark light">
   <link rel="canonical" href="https://capsule.nullai.tech/">
 
-  <meta property="og:title" content="Agent Capsule Jail v2.6.0 — bubblewrap sandbox for AI agent commands">
+  <meta property="og:title" content="Agent Capsule Jail v2.7.0 — bubblewrap sandbox for AI agent commands">
   <meta property="og:description" content="Local daemon that runs agent commands in a bubblewrap jail (--unshare-all, --cap-drop ALL), strips secret env vars, diffs the scratch filesystem and returns a SHA-256 receipt.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://capsule.nullai.tech/">
   <meta property="og:image" content="https://capsule.nullai.tech/assets/banner.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Agent Capsule Jail banner: bubblewrap enclave for AI agent commands, v2.6.0">
+  <meta property="og:image:alt" content="Agent Capsule Jail banner: bubblewrap enclave for AI agent commands, v2.7.0">
   <meta property="og:site_name" content="NullAI Platform">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@1nc0gn30">
   <meta name="twitter:creator" content="@1nc0gn30">
-  <meta name="twitter:title" content="Agent Capsule Jail v2.6.0 — bubblewrap sandbox for AI agent commands">
+  <meta name="twitter:title" content="Agent Capsule Jail v2.7.0 — bubblewrap sandbox for AI agent commands">
   <meta name="twitter:description" content="Run agent commands in a bubblewrap namespace jail with resource limits, secret env stripping, filesystem diffs and SHA-256 receipts.">
   <meta name="twitter:image" content="https://capsule.nullai.tech/assets/banner.png">
-  <meta name="twitter:image:alt" content="Agent Capsule Jail banner: bubblewrap enclave for AI agent commands, v2.6.0">
+  <meta name="twitter:image:alt" content="Agent Capsule Jail banner: bubblewrap enclave for AI agent commands, v2.7.0">
 
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon.png">
@@ -57,7 +57,7 @@
         "url": "https://capsule.nullai.tech/",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux",
-        "softwareVersion": "2.6.0",
+        "softwareVersion": "2.7.0",
         "license": "https://opensource.org/licenses/MIT",
         "sameAs": ["https://github.com/1nc0gn30/agent-capsule-jail"],
         "description": "Local daemon and web cockpit that run AI agent shell commands and Python scripts inside a Linux bubblewrap namespace jail with resource limits, secret environment stripping, filesystem diffs and SHA-256 receipts.",
@@ -413,6 +413,18 @@
     .run-cmd { font: 0.78rem/1.3 var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .run-meta { font: 0.72rem/1 var(--font-mono); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .runs-empty { font-size: 0.82rem; color: var(--text-3); padding: 8px 0; }
+    .run-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; }
+    .cmp-sel { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; flex: none; }
+    .cmp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; font-size: 0.8rem; color: var(--text-3); }
+    .cmp-panel { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); padding: 12px; margin-top: 10px; font-size: 0.8rem; }
+    .cmp-panel h3 { margin: 0 0 8px; font-size: 0.85rem; }
+    .cmp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
+    .cmp-cell { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+    .cmp-cell .k { font-size: 0.68rem; color: var(--text-3); text-transform: uppercase; }
+    .cmp-cell .v { font-family: var(--font-mono); font-weight: 700; }
+    .cmp-diff { font-family: var(--font-mono); font-size: 0.74rem; white-space: pre-wrap; word-break: break-word; background: var(--term-bg); color: var(--term-ink); border-radius: 8px; padding: 10px; max-height: 220px; overflow: auto; }
+    .cmp-same { color: var(--ok, #3FD97C); font-weight: 700; }
+    .cmp-differs { color: var(--warn, #E8B13C); font-weight: 700; }
 
     .json-pre {
       background: var(--term-bg); color: var(--term-ink); border: 1px solid var(--term-border); border-radius: var(--radius-sm);
@@ -491,7 +503,7 @@
       <div class="brand">
         <img src="/assets/icon.png" alt="Agent Capsule Jail logo" width="44" height="44">
         <div>
-          <h1>Agent Capsule Jail <span class="version">v2.6.0</span></h1>
+          <h1>Agent Capsule Jail <span class="version">v2.7.0</span></h1>
           <p>Run agent commands inside a bubblewrap namespace jail on your own machine.</p>
         </div>
       </div>
@@ -670,6 +682,12 @@
       <section class="card" aria-labelledby="runsTitle">
         <div class="card-head"><h2 id="runsTitle">Recent runs</h2><span class="eyebrow">/api/capsules</span></div>
         <div id="recentRuns" class="runs"><p class="runs-empty">No runs recorded yet.</p></div>
+        <div class="cmp-bar" id="cmpBar" hidden>
+          <span id="cmpCount">0 selected</span>
+          <button type="button" id="btnCompare" class="btn" disabled>Compare A/B</button>
+          <button type="button" id="btnCmpClear" class="btn">Clear</button>
+        </div>
+        <div class="cmp-panel" id="cmpPanel" hidden></div>
       </section>
       <section class="card" aria-labelledby="rawTitle">
         <div class="card-head">

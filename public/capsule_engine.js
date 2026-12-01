@@ -1,5 +1,5 @@
 /**
- * Agent Capsule Jail v2.6.0 — web cockpit controller.
+ * Agent Capsule Jail v2.7.0 — web cockpit controller.
  * Engineered by Neal Frazier Tech (@1nc0gn30) • NullAI Platform
  *
  * Live mode: talks to the local daemon (/api/health, /api/stats, /api/capsules, POST /api/exec).
@@ -202,7 +202,8 @@
       'runKind', 'statusBadge', 'gDuration', 'gCpu', 'gRss', 'gExit', 'errorPanel', 'errorPayload',
       'btnCopyStdout', 'terminalStdout', 'terminalStderr', 'diffSummary', 'diffTableBody', 'diffEmpty',
       'rReceipt', 'rReceiptCheck', 'rFlight', 'rSandbox', 'rPids', 'rLimits', 'rEnvDenied', 'rCapsuleId',
-      'recentRuns', 'forensicPayload', 'btnExport'
+      'recentRuns', 'forensicPayload', 'btnExport',
+      'cmpBar', 'cmpCount', 'btnCompare', 'btnCmpClear', 'cmpPanel'
     ].forEach(function (id) { els[id] = $(id); });
 
     bindTheme();
@@ -268,6 +269,12 @@
     els.sliderMemory.addEventListener('input', syncSliders);
     els.sliderProcs.addEventListener('input', syncSliders);
     els.btnRun.addEventListener('click', runCapsule);
+    if (els.btnCompare) els.btnCompare.addEventListener('click', runCompare);
+    if (els.btnCmpClear) els.btnCmpClear.addEventListener('click', function () {
+      state.cmp = [];
+      document.querySelectorAll('.cmp-sel').forEach(function (c) { c.checked = false; });
+      updateCmpBar();
+    });
 
     els.btnSaveToken.addEventListener('click', function () {
       var v = (els.inputToken.value || '').trim();
@@ -455,12 +462,14 @@
 
   function renderRuns(list) {
     var runs = state.mode === 'demo' ? state.demoRuns : (list || []);
+    if (state.mode !== 'demo') state.lastHistory = list || [];
+    state.cmp = [];
     clear(els.recentRuns);
     if (!runs.length) {
       els.recentRuns.appendChild(h('p', { class: 'runs-empty', text: state.mode === 'demo' ? 'No demo runs yet. Demo runs are not executed and are not stored.' : 'No runs recorded yet.' }));
       return;
     }
-    runs.slice(0, 8).forEach(function (r) {
+    runs.slice(0, 8).forEach(function (r, i) {
       var isDemo = state.mode === 'demo';
       var badge = h('span', { class: 'pill ' + (isDemo ? 'st-demo' : statusClass(r.status)), text: isDemo ? 'DEMO' : statusLabel(r.status) });
       var meta = h('span', { class: 'run-meta', text: isDemo ? 'not executed' : (fmtMs(r.duration_ms) + ' · ' + timeAgo(r.timestamp)) });
@@ -468,8 +477,121 @@
         badge, h('span', { class: 'run-cmd', text: cmdText(r.command) || r.capsule_id || '' }), meta
       ]);
       btn.addEventListener('click', function () { renderResult(r, isDemo ? 'demo' : 'history'); });
-      els.recentRuns.appendChild(btn);
+      var box = h('input', { type: 'checkbox', class: 'cmp-sel', 'aria-label': 'Select run ' + (r.capsule_id || i) + ' for A/B compare' });
+      box.addEventListener('change', function () {
+        state.cmp = state.cmp || [];
+        if (box.checked) { if (state.cmp.indexOf(i) < 0) state.cmp.push(i); }
+        else { state.cmp = state.cmp.filter(function (x) { return x !== i; }); }
+        updateCmpBar();
+      });
+      var row = h('div', { class: 'run-row' }, [box, btn]);
+      els.recentRuns.appendChild(row);
     });
+    updateCmpBar();
+  }
+
+  function cmpRuns() {
+    return (state.mode === 'demo' ? state.demoRuns : state.lastHistory) || [];
+  }
+
+  function updateCmpBar() {
+    if (!els.cmpBar) return;
+    var n = (state.cmp || []).length;
+    var hasRuns = cmpRuns().length > 0;
+    els.cmpBar.hidden = !hasRuns;
+    if (els.cmpCount) setText(els.cmpCount, n + ' selected (pick 2)');
+    if (els.btnCompare) els.btnCompare.disabled = n !== 2;
+    if (!n && els.cmpPanel) els.cmpPanel.hidden = true;
+  }
+
+  function numJS(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+
+  function lineCounts(aLines, bLines) {
+    var counts = {}, i, added = 0, removed = 0, addSamp = [], remSamp = [];
+    for (i = 0; i < aLines.length; i++) counts[aLines[i]] = (counts[aLines[i]] || 0) + 1;
+    for (i = 0; i < bLines.length; i++) {
+      if (counts[bLines[i]] > 0) counts[bLines[i]]--;
+      else { added++; if (addSamp.length < 12) addSamp.push(bLines[i]); }
+    }
+    for (i = 0; i < aLines.length; i++) {
+      if (counts[aLines[i]] > 0) { counts[aLines[i]]--; }
+      else { removed++; if (remSamp.length < 12) remSamp.push(aLines[i]); }
+    }
+    return { added: added, removed: removed, addSamp: addSamp, remSamp: remSamp };
+  }
+
+  function fsPaths(bucket) {
+    if (!Array.isArray(bucket)) return [];
+    var out = [], i;
+    for (i = 0; i < bucket.length; i++) {
+      if (bucket[i] && bucket[i].path) out.push(String(bucket[i].path));
+      else if (typeof bucket[i] === 'string') out.push(bucket[i]);
+    }
+    return out.filter(function (v, j, self) { return self.indexOf(v) === j; }).sort();
+  }
+
+  function setDiff(before, after) {
+    return {
+      onlyBaseline: before.filter(function (p) { return after.indexOf(p) < 0; }),
+      onlyCandidate: after.filter(function (p) { return before.indexOf(p) < 0; })
+    };
+  }
+
+  function compareRunsJS(a, b) {
+    a = a || {}; b = b || {};
+    var lc = lineCounts(String(a.stdout || '').split('\n'), String(b.stdout || '').split('\n'));
+    var afs = (a.fs_diff && typeof a.fs_diff === 'object') ? a.fs_diff : {};
+    var bfs = (b.fs_diff && typeof b.fs_diff === 'object') ? b.fs_diff : {};
+    var fc = setDiff(fsPaths(afs.created), fsPaths(bfs.created));
+    var fm = setDiff(fsPaths(afs.modified), fsPaths(bfs.modified));
+    var fd = setDiff(fsPaths(afs.deleted), fsPaths(bfs.deleted));
+    var cpuA = numJS(a.cpu_time_user_s) + numJS(a.cpu_time_sys_s);
+    var cpuB = numJS(b.cpu_time_user_s) + numJS(b.cpu_time_sys_s);
+    return {
+      added: lc.added, removed: lc.removed, addSamp: lc.addSamp, remSamp: lc.remSamp,
+      sameExit: a.exit_code === b.exit_code, sameStatus: a.status === b.status,
+      exitA: a.exit_code, exitB: b.exit_code, statusA: a.status, statusB: b.status,
+      durDelta: numJS(b.duration_ms) - numJS(a.duration_ms),
+      cpuDelta: cpuB - cpuA, rssDelta: numJS(b.max_rss_kb) - numJS(a.max_rss_kb),
+      fsCreated: fc, fsModified: fm, fsDeleted: fd
+    };
+  }
+
+  function renderCompare(a, b, c) {
+    if (!els.cmpPanel) return;
+    var verdict = (c.sameExit && c.sameStatus && !c.added && !c.removed)
+      ? '<span class="cmp-same">IDENTICAL OBSERVABLE BEHAVIOR</span>'
+      : '<span class="cmp-differs">DIVERGED</span>';
+    var cell = function (k, v) { return '<div class="cmp-cell"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>'; };
+    var diffTxt = '';
+    c.remSamp.forEach(function (l) { diffTxt += '- ' + l + '\n'; });
+    c.addSamp.forEach(function (l) { diffTxt += '+ ' + l + '\n'; });
+    var fsTxt = '';
+    ['Created', 'Modified', 'Deleted'].forEach(function (k) {
+      var d = k === 'Created' ? c.fsCreated : (k === 'Modified' ? c.fsModified : c.fsDeleted);
+      if (d.onlyBaseline.length || d.onlyCandidate.length) {
+        fsTxt += k + ' only-baseline: ' + (d.onlyBaseline.join(', ') || '—') + '\n'
+          + k + ' only-candidate: ' + (d.onlyCandidate.join(', ') || '—') + '\n';
+      }
+    });
+    els.cmpPanel.innerHTML = '<h3>A/B compare — ' + verdict + '</h3>'
+      + '<div class="cmp-grid">'
+      + cell('exit A → B', c.exitA + ' → ' + c.exitB)
+      + cell('status A → B', (c.statusA || '?') + ' → ' + (c.statusB || '?'))
+      + cell('wall Δ ms', (c.durDelta >= 0 ? '+' : '') + c.durDelta.toFixed(1))
+      + cell('cpu Δ s', (c.cpuDelta >= 0 ? '+' : '') + c.cpuDelta.toFixed(3))
+      + cell('rss Δ kB', (c.rssDelta >= 0 ? '+' : '') + Math.round(c.rssDelta))
+      + cell('stdout +/−', '+' + c.added + ' / −' + c.removed)
+      + '</div>'
+      + (diffTxt ? '<div class="cmp-diff">' + diffTxt.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '<p>No stdout line differences.</p>')
+      + (fsTxt ? '<div class="cmp-diff">' + fsTxt.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '');
+    els.cmpPanel.hidden = false;
+  }
+
+  function runCompare() {
+    var list = cmpRuns(), idx = state.cmp || [];
+    if (idx.length !== 2) return;
+    renderCompare(list[idx[0]], list[idx[1]], compareRunsJS(list[idx[0]], list[idx[1]]));
   }
 
   // ---------- Run ----------

@@ -1,6 +1,6 @@
 {
   "name": "agent-capsule-jail",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Ephemeral bubblewrap namespace sandbox, cgroup/rlimit quota enforcer, secret-stripping runner, and SHA-256 forensic receipt enclave for AI agents.",
   "scripts": {
     "start": "python3 server.py --port 8105",
