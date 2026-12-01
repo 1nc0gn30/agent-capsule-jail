@@ -25,6 +25,7 @@ from agent_capsule_jail.server import CapsuleServer, _is_local_origin, host_allo
 HAS_BWRAP = sandbox_mode() == "bwrap"
 TOKEN = "v2-test-token"
 SRC = str(Path(__file__).resolve().parent.parent / "src")
+REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
 
 def _free_port() -> int:
@@ -153,7 +154,9 @@ class TestCorsAndHost(LiveServerCase):
         code, _, data = self.req("GET", "/api/health")
         self.assertEqual(code, 200)
         self.assertEqual(data["version"], __version__)
-        self.assertEqual(__version__, "2.6.0")
+        with open(os.path.join(REPO_ROOT, "package.json"), encoding="utf-8") as fh:
+            pkg_version = json.load(fh)["version"]
+        self.assertEqual(__version__, pkg_version)
         self.assertEqual(data["port"], self.port)
         self.assertIn(data["pids_enforcement"], ("cgroup-tasksmax", "rlimit-nproc", "none"))
         self.assertFalse(data["network_opt_in_enabled"])
@@ -323,7 +326,7 @@ class TestMcpServer(unittest.TestCase):
         ])
         self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4, 5])
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
-        self.assertEqual(replies[0]["result"]["serverInfo"]["version"], "2.6.0")
+        self.assertEqual(replies[0]["result"]["serverInfo"]["version"], __version__)
         names = sorted(t["name"] for t in replies[1]["result"]["tools"])
         self.assertEqual(names, ["capsule_jail_exec", "capsule_jail_status"])
         ex = replies[2]["result"]["structuredContent"]
@@ -334,7 +337,7 @@ class TestMcpServer(unittest.TestCase):
         self.assertRegex(ex["receipt_sha256"], r"^[0-9a-f]{64}$")
         st = replies[3]["result"]["structuredContent"]
         self.assertFalse(st["daemon_online"])
-        self.assertEqual(st["version"], "2.6.0")
+        self.assertEqual(st["version"], __version__)
         self.assertEqual(replies[4]["error"]["code"], -32601)
 
     def test_tool_errors_are_reported(self):

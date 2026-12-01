@@ -1,5 +1,5 @@
 /**
- * Agent Capsule Jail v2.7.0 — web cockpit controller.
+ * Agent Capsule Jail v2.8.0 — web cockpit controller.
  * Engineered by Neal Frazier Tech (@1nc0gn30) • NullAI Platform
  *
  * Live mode: talks to the local daemon (/api/health, /api/stats, /api/capsules, POST /api/exec).
@@ -203,7 +203,8 @@
       'btnCopyStdout', 'terminalStdout', 'terminalStderr', 'diffSummary', 'diffTableBody', 'diffEmpty',
       'rReceipt', 'rReceiptCheck', 'rFlight', 'rSandbox', 'rPids', 'rLimits', 'rEnvDenied', 'rCapsuleId',
       'recentRuns', 'forensicPayload', 'btnExport',
-      'cmpBar', 'cmpCount', 'btnCompare', 'btnCmpClear', 'cmpPanel'
+      'cmpBar', 'cmpCount', 'btnCompare', 'btnCmpClear', 'cmpPanel',
+      'btnCopyVerdict', 'btnDownloadVerdict'
     ].forEach(function (id) { els[id] = $(id); });
 
     bindTheme();
@@ -272,8 +273,26 @@
     if (els.btnCompare) els.btnCompare.addEventListener('click', runCompare);
     if (els.btnCmpClear) els.btnCmpClear.addEventListener('click', function () {
       state.cmp = [];
+      state.lastVerdictMd = null;
       document.querySelectorAll('.cmp-sel').forEach(function (c) { c.checked = false; });
       updateCmpBar();
+    });
+    if (els.btnCopyVerdict) els.btnCopyVerdict.addEventListener('click', function () {
+      if (!state.lastVerdictMd) return;
+      copyText(state.lastVerdictMd, els.btnCopyVerdict, 'Copy Verdict');
+    });
+    if (els.btnDownloadVerdict) els.btnDownloadVerdict.addEventListener('click', function () {
+      if (!state.lastVerdictMd) return;
+      var stamp = state.lastVerdictTag || 'verdict';
+      var blob = new Blob([state.lastVerdictMd], { type: 'text/markdown;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'capsule_' + stamp + '.md';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     });
 
     els.btnSaveToken.addEventListener('click', function () {
@@ -501,6 +520,9 @@
     els.cmpBar.hidden = !hasRuns;
     if (els.cmpCount) setText(els.cmpCount, n + ' selected (pick 2)');
     if (els.btnCompare) els.btnCompare.disabled = n !== 2;
+    var hasVerdict = !!state.lastVerdictMd;
+    if (els.btnCopyVerdict) els.btnCopyVerdict.disabled = !hasVerdict;
+    if (els.btnDownloadVerdict) els.btnDownloadVerdict.disabled = !hasVerdict;
     if (!n && els.cmpPanel) els.cmpPanel.hidden = true;
   }
 
@@ -588,10 +610,19 @@
     els.cmpPanel.hidden = false;
   }
 
+  function verdictTag(a, b) {
+    var id = function (r) { return String((r && r.capsule_id) || 'run').replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || 'run'; };
+    return id(a) + '_vs_' + id(b);
+  }
   function runCompare() {
     var list = cmpRuns(), idx = state.cmp || [];
     if (idx.length !== 2) return;
-    renderCompare(list[idx[0]], list[idx[1]], compareRunsJS(list[idx[0]], list[idx[1]]));
+    var a = list[idx[0]], b = list[idx[1]];
+    var c = (typeof compareRunsJS === 'function') ? compareRunsJS(a, b) : null;
+    state.lastVerdictMd = (typeof VerdictFormat !== 'undefined' && c) ? VerdictFormat.verdictMarkdown(a, b, c) : null;
+    state.lastVerdictTag = verdictTag(a, b);
+    renderCompare(a, b, c || compareRunsJS(a, b));
+    updateCmpBar();
   }
 
   // ---------- Run ----------

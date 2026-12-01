@@ -1,4 +1,4 @@
-# Agent Capsule Jail (`v2.7.0`)
+# Agent Capsule Jail (`v2.8.0`)
 
 ![Agent Capsule Jail Banner](public/assets/banner.png)
 
@@ -92,7 +92,7 @@ agent-capsule-jail mcp
 | Method | Endpoint | Auth / Policy | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Same-origin only (zero CORS) | Dual-theme enclave workbench (`?theme=light\|dark`, `?embed=1`) |
-| `GET` | `/health`, `/api/health` | Local allowlist + `Host` check | Daemon status, `version` (`2.7.0`), `sandbox` (`bwrap`), `pids_enforcement`, token requirement |
+| `GET` | `/health`, `/api/health` | Local allowlist + `Host` check | Daemon status, `version` (`2.8.0`), `sandbox` (`bwrap`), `pids_enforcement`, token requirement |
 | `GET` | `/api/stats` | Local allowlist + `Host` check | Total capsules, successes, timeouts, OOM kills, CPU ms, Flight Recorder dispatch count |
 | `GET` | `/api/capsules?limit=50` | `limit` validated `1..200` | Recent capsule execution records, diffs, and SHA-256 receipts |
 | `POST` | `/api/exec` | `X-Capsule-Token` / `Bearer` + strict `Origin`/`Host` | Execute command/script inside ephemeral `bwrap` capsule |
