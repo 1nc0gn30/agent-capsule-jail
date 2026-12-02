@@ -204,12 +204,14 @@
       'rReceipt', 'rReceiptCheck', 'rFlight', 'rSandbox', 'rPids', 'rLimits', 'rEnvDenied', 'rCapsuleId',
       'recentRuns', 'forensicPayload', 'btnExport',
       'cmpBar', 'cmpCount', 'btnCompare', 'btnCmpClear', 'cmpPanel',
-      'btnCopyVerdict', 'btnDownloadVerdict'
+      'btnCopyVerdict', 'btnDownloadVerdict', 'btnCopyPresetLink'
     ].forEach(function (id) { els[id] = $(id); });
 
     bindTheme();
     bindEvents();
     loadPreset('file_writer');
+    var deepLinked = deepLinkedPreset();
+    if (deepLinked) loadPreset(deepLinked);
     renderTokenSource();
     setupEmbedHeight();
     detectDaemon();
@@ -311,6 +313,13 @@
     els.btnCopyStdout.addEventListener('click', function () {
       copyText(els.terminalStdout.textContent || '', els.btnCopyStdout, 'Copy');
     });
+    if (els.btnCopyPresetLink) els.btnCopyPresetLink.addEventListener('click', function () {
+      var q = (typeof PresetShare !== 'undefined')
+        ? PresetShare.buildPresetQuery(window.location.search, state.preset)
+        : '';
+      var url = window.location.origin + window.location.pathname + q + window.location.hash;
+      copyText(url, els.btnCopyPresetLink, 'Copy Share Link');
+    });
     els.btnExport.addEventListener('click', exportJson);
 
     document.querySelectorAll('.js-copy-sol').forEach(function (btn) {
@@ -353,10 +362,25 @@
     show(els.paneScript, mode === 'script');
   }
 
+  function deepLinkedPreset() {
+    if (typeof PresetShare === 'undefined') return null;
+    return PresetShare.parsePresetQuery(window.location.search);
+  }
+
+  function syncPresetUrl() {
+    if (typeof PresetShare === 'undefined') return;
+    if (!window.history || !window.history.replaceState) return;
+    try {
+      var q = PresetShare.buildPresetQuery(window.location.search, state.preset);
+      window.history.replaceState(null, '', window.location.pathname + q + window.location.hash);
+    } catch (e) { /* URL sync is best-effort */ }
+  }
+
   function loadPreset(key) {
     var p = PRESETS[key];
     if (!p) return;
     state.preset = key;
+    syncPresetUrl();
     document.querySelectorAll('.preset-pill').forEach(function (b) {
       b.setAttribute('aria-pressed', b.getAttribute('data-preset') === key ? 'true' : 'false');
     });
