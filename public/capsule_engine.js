@@ -209,9 +209,8 @@
 
     bindTheme();
     bindEvents();
-    loadPreset('file_writer');
     var deepLinked = deepLinkedPreset();
-    if (deepLinked) loadPreset(deepLinked);
+    loadPreset(deepLinked || 'file_writer');
     renderTokenSource();
     setupEmbedHeight();
     detectDaemon();
