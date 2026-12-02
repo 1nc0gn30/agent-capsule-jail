@@ -246,6 +246,27 @@ def _set_no_new_privs() -> None:
         pass
 
 
+# Neutral mount point inside the sandbox that the host-scratch dir is bound to.
+# Using a fixed path under the already-writable /tmp tmpfs (never echoing the host
+# scratch path) guarantees the writable scratch bind can never re-create a
+# `/home`/`/root` interior, so those stay private even when the host scratch lives
+# under the operator's home (e.g. TMPDIR=~/.hermes).
+CAPSULE_SANDBOX_SCRATCH = "/tmp/capsule"
+
+
+def _sandbox_path(path: str, scratch: Path, cap: str = CAPSULE_SANDBOX_SCRATCH) -> str:
+    """Map a path that is (or is under) the host scratch dir to its in-sandbox
+    location, which is bound at `cap` (default /tmp/capsule). Paths not rooted
+    at the scratch dir are returned unchanged, so the command's absolute
+    references stay valid."""
+    s = str(scratch)
+    if path == s:
+        return cap
+    if path.startswith(s + "/"):
+        return cap + path[len(s):]
+    return path
+
+
 def build_bwrap_argv(cmd_args: List[str], scratch: Path, allow_network: bool) -> List[str]:
     """Read-only root, private /tmp and /home (only the scratch dir is writable),
     all namespaces unshared (no network unless allowed), all capabilities dropped.
@@ -259,8 +280,8 @@ def build_bwrap_argv(cmd_args: List[str], scratch: Path, allow_network: bool) ->
         "--tmpfs", "/tmp",
         "--tmpfs", "/home",
         "--tmpfs", "/root",
-        "--bind", s, s,
-        "--chdir", s,
+        "--bind", s, CAPSULE_SANDBOX_SCRATCH,
+        "--chdir", CAPSULE_SANDBOX_SCRATCH,
         "--unshare-all",
         # The command runs as PID 1 of the capsule's PID namespace (no intermediate bwrap
         # init), so os.wait4() on our child carries this capsule's real CPU/RSS usage.
@@ -579,6 +600,13 @@ class CapsuleRunner:
                         f"command {prog!r} is not in CAPSULE_ALLOWED_COMMANDS ({', '.join(sorted(allow))})")
 
             if mode == "bwrap":
+                # The scratch dir is bound at the neutral in-sandbox path /capsule.
+                # Remap any cmd arg that referenced the host scratch (e.g. the inline
+                # script path) so it resolves inside the sandbox; bwrap flags are
+                # added later, so only genuine command args get rewritten here.
+                cmd_args = [_sandbox_path(str(a), scratch_dir) for a in cmd_args]
+
+            if mode == "bwrap":
                 if pids_mode == "rlimit-nproc" and limits.max_procs > 0:
                     # RLIMIT_NPROC must be applied *inside* the sandbox (set before bwrap it blocks
                     # bwrap's own clone). It is per-UID on Linux, so the ceiling has to include the
@@ -605,8 +633,12 @@ class CapsuleRunner:
             pre_snapshot = self.snapshot_directory(scratch_dir)
 
             child_env, env_denied = self.sanitize_environment_report(cfg.allowed_env)
-            child_env["HOME"] = str(scratch_dir)
-            child_env["TMPDIR"] = str(scratch_dir)
+            if mode == "bwrap":
+                child_env["HOME"] = CAPSULE_SANDBOX_SCRATCH
+                child_env["TMPDIR"] = CAPSULE_SANDBOX_SCRATCH
+            else:
+                child_env["HOME"] = str(scratch_dir)
+                child_env["TMPDIR"] = str(scratch_dir)
             child_env["CAPSULE_ID"] = capsule_id
             if pids_mode == "cgroup-tasksmax":
                 # systemd-run needs the user bus; these are not secrets and are not

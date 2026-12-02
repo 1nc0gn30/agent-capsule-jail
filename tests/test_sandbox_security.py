@@ -27,6 +27,36 @@ class TestIsolation(unittest.TestCase):
         r = self.runner.run(["sh", "-c", f"ls -A {home} | wc -l"])
         self.assertEqual(r.stdout.strip(), "0", r.stderr)
 
+    def test_home_is_hidden_even_when_scratch_lives_in_home(self):
+        # Regression: if TMPDIR resolves under the operator's home (e.g.
+        # TMPDIR=~/.hermes/cache/scratch), the host-scratch bind used to be
+        # mounted at its own path, re-creating the /home interior inside the
+        # sandbox and dumping a `.hermes` entry into the (supposedly private)
+        # home. The scratch must instead bind at a neutral /tmp path so the
+        # home stays empty no matter where the scratch physically lives.
+        jail = None
+        try:
+            home = Path.home()
+            jail = tempfile.mkdtemp(dir=home, prefix=".capsule-leak-probe-")
+            runner = CapsuleRunner(base_scratch_dir=jail)
+            r = runner.run(["sh", "-c", f"ls -A {home} | wc -l"])
+            self.assertEqual(r.stdout.strip(), "0", r.stderr)
+            # The scratch itself must still be writable and covered by fs_diff.
+            r2 = runner.run(["sh", "-c", "echo hi > in_capsule.txt && wc -l < in_capsule.txt"])
+            self.assertEqual(r2.stdout.strip(), "1", r2.stderr)
+            self.assertIn("in_capsule.txt", [c["path"] for c in r2.fs_diff.get("created", [])])
+        finally:
+            if jail:
+                try:
+                    import shutil
+                    shutil.rmtree(jail, ignore_errors=True)
+                except Exception:
+                    pass
+
+    def test_root_is_hidden(self):
+        r = self.runner.run(["sh", "-c", "ls -A /root | wc -l"])
+        self.assertEqual(r.stdout.strip(), "0", r.stderr)
+
     def test_host_files_read_only(self):
         r = self.runner.run(["sh", "-c", "touch /usr/capsule_probe 2>&1 || echo DENIED"])
         self.assertIn("DENIED", r.stdout)
