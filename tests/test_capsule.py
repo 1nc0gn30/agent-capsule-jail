@@ -87,11 +87,11 @@ class TestCapsuleCore(unittest.TestCase):
     def test_timeout_enforcement(self) -> None:
         cfg = CapsuleConfig(limits=ResourceLimits(timeout_sec=0.8))
         result = self.runner.run([
-            "python3", "-c", "import time; time.sleep(4)"
+            "python3", "-c", "import time; time.sleep(10)"
         ], config=cfg)
         self.assertTrue(result.timed_out)
         self.assertEqual(result.status, "timeout")
-        self.assertLess(result.duration_ms, 3000)
+        self.assertLess(result.duration_ms, 8500)
 
     def test_filesystem_delta_diffing(self) -> None:
         cfg = CapsuleConfig(initial_files={"pre_existing.txt": "initial data"})

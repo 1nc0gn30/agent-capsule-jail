@@ -34,4 +34,4 @@ jobs:
       - name: Emit CI self-heal trigger on failure
         if: failure()
         run: |
-          echo "::error title=CI_HEAL_TRIGGER::repo=${ github.repository } sha=${ github.sha } run=${ github.run_id } url=${ github.server_url }/${ github.repository }/actions/runs/${ github.run_id }"
+          echo "::error title=CI_HEAL_TRIGGER::repo=${{ github.repository }} sha=${{ github.sha }} run=${{ github.run_id }} url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
