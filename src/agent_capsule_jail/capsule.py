@@ -495,6 +495,70 @@ class CapsuleRunner:
             return False
 
     @staticmethod
+    def _collect_descendants(root_pid: int) -> List[int]:
+        """Return [root_pid, ...descendants] via /proc/<pid>/stat (BFS order).
+
+        Needed because bwrap --new-session (and any child calling setsid()) moves
+        sandboxed processes into a different PGID than proc.pid, and older bwrap /
+        AppArmor transitions can clear PR_SET_PDEATHSIG on execve.
+        """
+        children: Dict[int, List[int]] = {}
+        try:
+            proc_entries = os.listdir("/proc")
+        except OSError:
+            return [root_pid]
+        for entry in proc_entries:
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/stat", "rb") as f:
+                    data = f.read()
+                rparen = data.rfind(b")")
+                if rparen == -1:
+                    continue
+                fields = data[rparen + 2:].split()
+                if len(fields) >= 2:
+                    ppid = int(fields[1])
+                    children.setdefault(ppid, []).append(int(entry))
+            except (OSError, ValueError):
+                continue
+        order: List[int] = [root_pid]
+        seen: Set[int] = {root_pid}
+        idx = 0
+        while idx < len(order):
+            cur = order[idx]
+            idx += 1
+            for child in children.get(cur, ()):
+                if child not in seen:
+                    seen.add(child)
+                    order.append(child)
+        return order
+
+    @classmethod
+    def _kill_process_tree(cls, root_pid: int) -> None:
+        """SIGKILL root_pid and every descendant process/group from the host PID namespace."""
+        my_pid = os.getpid()
+        my_pgid = os.getpgrp()
+        for _ in range(2):
+            tree = cls._collect_descendants(root_pid)
+            # Kill descendants first (while ppid links still exist), then root_pid.
+            for pid in reversed(tree):
+                if pid == my_pid or pid <= 1:
+                    continue
+                try:
+                    pgid = os.getpgid(pid)
+                    if pgid != my_pgid and pgid > 1:
+                        os.killpg(pgid, signal.SIGKILL)
+                except OSError:
+                    pass
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            if len(tree) <= 1:
+                break
+
+    @staticmethod
     def _drain(stream, sink: List[bytes], limit: int) -> None:
         """Read a pipe to EOF, keeping at most `limit` bytes (keeps draining so the child never blocks)."""
         total = 0
@@ -722,16 +786,22 @@ class CapsuleRunner:
                 waiter.join(limits.timeout_sec)
                 if waiter.is_alive():
                     timed_out = True
+                    self._kill_process_tree(proc.pid)
                     try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                        proc.kill()
                     except OSError:
-                        try:
-                            proc.kill()
-                        except OSError:
-                            pass
+                        pass
                     waiter.join(10)
+                drain_timeout = 1.5 if timed_out else 5.0
                 for t in readers:
-                    t.join(5)
+                    t.join(drain_timeout)
+                if timed_out:
+                    for stream in (proc.stdout, proc.stderr):
+                        if stream is not None:
+                            try:
+                                stream.close()
+                            except OSError:
+                                pass
             finally:
                 self.active_capsules.pop(capsule_id, None)
 

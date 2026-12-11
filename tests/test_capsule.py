@@ -87,11 +87,23 @@ class TestCapsuleCore(unittest.TestCase):
     def test_timeout_enforcement(self) -> None:
         cfg = CapsuleConfig(limits=ResourceLimits(timeout_sec=0.8))
         result = self.runner.run([
-            "python3", "-c", "import time; time.sleep(10)"
+            "python3", "-c", "import time; time.sleep(5)"
         ], config=cfg)
         self.assertTrue(result.timed_out)
         self.assertEqual(result.status, "timeout")
-        self.assertLess(result.duration_ms, 8500)
+        self.assertLess(result.duration_ms, 3000)
+
+    def test_timeout_kills_detached_session_descendants(self) -> None:
+        cfg = CapsuleConfig(limits=ResourceLimits(timeout_sec=0.8))
+        code = (
+            "import subprocess, sys, time; "
+            "p = subprocess.Popen([sys.executable, '-c', 'import os, time; os.setsid(); time.sleep(8)']); "
+            "time.sleep(8)"
+        )
+        result = self.runner.run(["python3", "-c", code], config=cfg)
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.status, "timeout")
+        self.assertLess(result.duration_ms, 3000)
 
     def test_filesystem_delta_diffing(self) -> None:
         cfg = CapsuleConfig(initial_files={"pre_existing.txt": "initial data"})
